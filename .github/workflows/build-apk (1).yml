@@ -1,0 +1,458 @@
+name: Build LIVLOX STUDY APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Java setup
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle setup
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.9"
+
+      - name: App ki files banana
+        run: |
+          set -e
+          mkdir -p android && cd android
+          mkdir -p "$(dirname 'app/build.gradle')"
+          cat > 'app/build.gradle' <<'END_OF_FILE'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.livlox.study'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.livlox.study'
+                  minSdk 24
+                  targetSdk 35
+                  versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          END_OF_FILE
+          mkdir -p "$(dirname 'app/src/main/AndroidManifest.xml')"
+          cat > 'app/src/main/AndroidManifest.xml' <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:allowBackup="false"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="LIVLOX STUDY"
+                  android:theme="@style/AppTheme"
+                  android:usesCleartextTraffic="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          END_OF_FILE
+          mkdir -p "$(dirname 'app/src/main/java/com/livlox/study/MainActivity.java')"
+          cat > 'app/src/main/java/com/livlox/study/MainActivity.java' <<'END_OF_FILE'
+          package com.livlox.study;
+
+          import android.app.Activity;
+          import android.app.DownloadManager;
+          import android.content.ActivityNotFoundException;
+          import android.content.Intent;
+          import android.content.pm.ActivityInfo;
+          import android.graphics.Color;
+          import android.graphics.Insets;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.text.TextUtils;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.WindowInsets;
+          import android.webkit.URLUtil;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceError;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
+          import android.widget.Toast;
+
+          import java.util.Arrays;
+          import java.util.Locale;
+
+          public class MainActivity extends Activity {
+
+              private static final String HOME = "https://adarshofficial302-max.github.io/livlox-study-/";
+              private static final String SITE_HOST = "adarshofficial302-max.github.io";
+              private static final String SITE_PATH = "/livlox-study-";
+              private static final String STORAGE_HOST = "crenclwqgxfqsrxldemd.supabase.co";
+              private static final int PICK_FILE = 1;
+              // Ye links apni app (ya browser) me khulenge, baaki sab websites app ke andar
+              private static final String[] OUTSIDE_HOSTS = {
+                      "t.me", "telegram.me", "wa.me", "api.whatsapp.com", "chat.whatsapp.com",
+                      "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
+                      "play.google.com", "accounts.google.com"
+              };
+
+              // Back button: website ke andar ek step peeche jata hai
+              private static final String BACK_JS =
+                      "(function(){"
+                      + "function el(i){return document.getElementById(i)}"
+                      + "function on(i){var e=el(i);return !!e&&e.classList.contains('show')}"
+                      + "if(on('videoModal')){closeVideo();return true}"
+                      + "if(on('quizModal')){closeQuiz();return true}"
+                      + "if(on('loginModal')){closeLogin();return true}"
+                      + "if(on('adminPanel')){hideAdmin();return true}"
+                      + "if(on('lmsPage')){lmsBack();return true}"
+                      + "if(on('libraryPage')){backFromLibrary();return true}"
+                      + "if(document.querySelector('.subpage.show')){goHome();return true}"
+                      + "return false})()";
+
+              private FrameLayout root;
+              private WebView web;
+              private View fullView;
+              private WebChromeClient.CustomViewCallback fullCallback;
+              private ValueCallback<Uri[]> fileCallback;
+              private String failedUrl;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  root = new FrameLayout(this);
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.rgb(8, 8, 8));
+                  root.addView(web, new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                  setContentView(root);
+
+                  // Android 15+: status bar aur keyboard ke neeche content na chhupe
+                  if (Build.VERSION.SDK_INT >= 35) {
+                      root.setOnApplyWindowInsetsListener((v, insets) -> {
+                          Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                                  | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                          v.setPadding(i.left, i.top, i.right, i.bottom);
+                          return WindowInsets.CONSUMED;
+                      });
+                  }
+
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setJavaScriptCanOpenWindowsAutomatically(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setAllowFileAccess(false);
+                  s.setAllowContentAccess(false);
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          if (!request.isForMainFrame()) return false;
+                          return handleUrl(request.getUrl(), request.hasGesture());
+                      }
+
+                      @Override
+                      public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                          if (request.isForMainFrame()) {
+                              failedUrl = request.getUrl().toString();
+                              showOffline();
+                          }
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onShowCustomView(View view, CustomViewCallback callback) {
+                          if (fullView != null) {
+                              callback.onCustomViewHidden();
+                              return;
+                          }
+                          fullView = view;
+                          fullCallback = callback;
+                          view.setBackgroundColor(Color.BLACK);
+                          ((ViewGroup) getWindow().getDecorView()).addView(view, new FrameLayout.LayoutParams(
+                                  ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                          setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                          getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                                  | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                  | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                      }
+
+                      @Override
+                      public void onHideCustomView() {
+                          exitFullscreen();
+                      }
+
+                      @Override
+                      public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                                       FileChooserParams params) {
+                          if (fileCallback != null) fileCallback.onReceiveValue(null);
+                          fileCallback = callback;
+                          String[] accept = params.getAcceptTypes();
+                          String type = "*/*";
+                          if (accept.length == 1 && accept[0].contains("/")) type = accept[0];
+                          Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                          intent.addCategory(Intent.CATEGORY_OPENABLE);
+                          intent.setType(type);
+                          try {
+                              startActivityForResult(Intent.createChooser(intent, "File chunein"), PICK_FILE);
+                          } catch (ActivityNotFoundException e) {
+                              fileCallback = null;
+                              return false;
+                          }
+                          return true;
+                      }
+                  });
+
+                  web.setDownloadListener((url, agent, disposition, mime, length) ->
+                          download(url, disposition, mime));
+
+                  web.loadUrl(HOME);
+              }
+
+              // true = app ne link khud sambhal liya, false = app ke andar khulega
+              private boolean handleUrl(Uri uri, boolean tapped) {
+                  String scheme = uri.getScheme();
+                  if (scheme == null || scheme.equals("about") || scheme.equals("data")) return false;
+                  if (scheme.equals("https") || scheme.equals("http")) {
+                      String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+                      if (STORAGE_HOST.equals(host)) {
+                          // Supabase files: download wale download honge, PDF browser me khulegi
+                          if (uri.getQueryParameter("download") != null) {
+                              download(uri.toString(), null, null);
+                          } else {
+                              openExternal(uri);
+                          }
+                          return true;
+                      }
+                      if (Arrays.asList(OUTSIDE_HOSTS).contains(host)) {
+                          openExternal(uri);
+                          return true;
+                      }
+                      // App me cleartext http band hai, isliye aise link browser me
+                      if (scheme.equals("http")) {
+                          openExternal(uri);
+                          return true;
+                      }
+                      return false;
+                  }
+                  // tg:, mailto:, tel: jaise links sirf user ke tap par
+                  if (tapped) openExternal(uri);
+                  return true;
+              }
+
+              private boolean isSite(String url) {
+                  Uri uri = Uri.parse(url);
+                  String path = uri.getPath();
+                  return SITE_HOST.equals(uri.getHost()) && path != null && path.startsWith(SITE_PATH);
+              }
+
+              private void openExternal(Uri uri) {
+                  try {
+                      Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+                      intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                      startActivity(intent);
+                  } catch (ActivityNotFoundException e) {
+                      Toast.makeText(this, "Ye link kholne wali app nahi mili", Toast.LENGTH_SHORT).show();
+                  }
+              }
+
+              private void download(String url, String disposition, String mime) {
+                  if (!url.startsWith("https://")) return;
+                  Uri uri = Uri.parse(url);
+                  // Purane Android par browser se download (storage permission ki zarurat nahi)
+                  if (Build.VERSION.SDK_INT < 29) {
+                      openExternal(uri);
+                      return;
+                  }
+                  String name = disposition != null
+                          ? URLUtil.guessFileName(url, disposition, mime)
+                          : uri.getLastPathSegment();
+                  if (name == null || name.isEmpty()) name = "livlox-file";
+                  name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+                  try {
+                      DownloadManager.Request request = new DownloadManager.Request(uri);
+                      request.setTitle(name);
+                      request.setNotificationVisibility(
+                              DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                      request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+                      ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
+                      Toast.makeText(this, "Download shuru ho gaya", Toast.LENGTH_SHORT).show();
+                  } catch (RuntimeException e) {
+                      openExternal(uri);
+                  }
+              }
+
+              private void showOffline() {
+                  String html = "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                          + "<body style='background:#080808;color:#f5f5f5;font-family:sans-serif;"
+                          + "text-align:center;padding:30vh 24px'>"
+                          + "<h2>Page load nahi hua</h2>"
+                          + "<p style='color:#aaa'>Net check karke dobara try karein.</p>"
+                          + "<a href='" + TextUtils.htmlEncode(failedUrl) + "' style='display:inline-block;margin-top:16px;"
+                          + "padding:12px 28px;border-radius:24px;background:#e8bd55;color:#080808;"
+                          + "text-decoration:none;font-weight:bold'>Retry</a></body>";
+                  web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+              }
+
+              private void exitFullscreen() {
+                  if (fullView == null) return;
+                  ((ViewGroup) getWindow().getDecorView()).removeView(fullView);
+                  fullView = null;
+                  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                  fullCallback.onCustomViewHidden();
+              }
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  super.onActivityResult(requestCode, resultCode, data);
+                  if (requestCode == PICK_FILE && fileCallback != null) {
+                      fileCallback.onReceiveValue(
+                              WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+                      fileCallback = null;
+                  }
+              }
+
+              @Override
+              @SuppressWarnings("deprecation")
+              public void onBackPressed() {
+                  if (fullView != null) {
+                      exitFullscreen();
+                      return;
+                  }
+                  String url = web.getUrl();
+                  if (url != null && isSite(url)) {
+                      web.evaluateJavascript(BACK_JS, handled -> {
+                          if (!"true".equals(handled)) finish();
+                      });
+                  } else if (url != null && url.startsWith("https://")) {
+                      // Bahari website: pichhla page, warna apni website
+                      if (web.canGoBack()) web.goBack();
+                      else web.loadUrl(HOME);
+                  } else if (failedUrl != null && !isSite(failedUrl)) {
+                      // Kisi bahari link ka error page: apni website par wapas
+                      failedUrl = null;
+                      web.loadUrl(HOME);
+                  } else {
+                      finish();
+                  }
+              }
+
+              @Override
+              protected void onPause() {
+                  web.onPause();
+                  super.onPause();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  web.onResume();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  root.removeView(web);
+                  web.destroy();
+                  super.onDestroy();
+              }
+          }
+          END_OF_FILE
+          mkdir -p "$(dirname 'app/src/main/res/drawable-v26/icon_fg.xml')"
+          cat > 'app/src/main/res/drawable-v26/icon_fg.xml' <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <inset xmlns:android="http://schemas.android.com/apk/res/android"
+              android:drawable="@drawable/logo"
+              android:insetLeft="14%"
+              android:insetRight="14%"
+              android:insetTop="16.5%"
+              android:insetBottom="16.5%" />
+          END_OF_FILE
+          mkdir -p "$(dirname 'app/src/main/res/mipmap/ic_launcher.xml')"
+          cat > 'app/src/main/res/mipmap/ic_launcher.xml' <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+              android:src="@drawable/logo" />
+          END_OF_FILE
+          mkdir -p "$(dirname 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml')"
+          cat > 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/icon_bg" />
+              <foreground android:drawable="@drawable/icon_fg" />
+          </adaptive-icon>
+          END_OF_FILE
+          mkdir -p "$(dirname 'app/src/main/res/values/values.xml')"
+          cat > 'app/src/main/res/values/values.xml' <<'END_OF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="app_bg">#080808</color>
+              <color name="icon_bg">#000000</color>
+              <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+                  <item name="android:windowBackground">@color/app_bg</item>
+                  <item name="android:statusBarColor">@color/app_bg</item>
+                  <item name="android:navigationBarColor">@color/app_bg</item>
+              </style>
+          </resources>
+          END_OF_FILE
+          mkdir -p "$(dirname 'build.gradle')"
+          cat > 'build.gradle' <<'END_OF_FILE'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          END_OF_FILE
+          mkdir -p "$(dirname 'settings.gradle')"
+          cat > 'settings.gradle' <<'END_OF_FILE'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = 'LivloxStudy'
+          include ':app'
+          END_OF_FILE
+          mkdir -p app/src/main/res/drawable-nodpi
+          curl -fsSL -o /tmp/logo https://raw.githubusercontent.com/adarshofficial302-max/livlox-study-/main/livlox-logo.png
+          # logo asal me JPG hai ya PNG, uske hisaab se naam
+          if file /tmp/logo | grep -q PNG; then EXT=png; else EXT=jpg; fi
+          cp /tmp/logo "app/src/main/res/drawable-nodpi/logo.$EXT"
+
+      - name: APK build karna
+        working-directory: android
+        run: |
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/LIVLOX-STUDY.apk"
+
+      - name: APK upload karna
+        uses: actions/upload-artifact@v7
+        with:
+          path: LIVLOX-STUDY.apk
+          archive: false
+          if-no-files-found: error
