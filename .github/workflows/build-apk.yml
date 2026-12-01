@@ -145,6 +145,8 @@ jobs:
       WebSettings s = web.getSettings();
       s.setJavaScriptEnabled(true);
       s.setDomStorageEnabled(true);
+      web.clearCache(true);
+      s.setCacheMode(WebSettings.LOAD_NO_CACHE);
       s.setJavaScriptCanOpenWindowsAutomatically(true);
       s.setMediaPlaybackRequiresUserGesture(false);
       s.setAllowFileAccess(false);
