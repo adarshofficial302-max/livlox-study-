@@ -1,5 +1,6 @@
 const SUPABASE_URL = "https://crenclwqgxfqsrxldemd.supabase.co";
-const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_PUBLIC_KEY";
+const SUPABASE_ANON_KEY = "sb_publishable_9GQ3G5GeLU2DIOypZdiNwg_TadoWe6-";
+
 
 // AroLinks Integration for Get Key
 function openAroLinks() {
